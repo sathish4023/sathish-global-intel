@@ -1,7 +1,7 @@
 {
   "name": "sathish-global-intel",
-  "version": "2.6.0",
-  "description": "Sathish Global Intel — 24/7 Real-Time World News Intelligence Engine (12 APIs + AI Classifier + Android Capacitor)",
+  "version": "2.7.0",
+  "description": "Sathish Global Intel — 24/7 Real-Time World News Intelligence Engine + Android Push Notifications",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -9,6 +9,7 @@
     "android:init": "npx cap add android && npx cap sync android"
   },
   "dependencies": {
+    "@capacitor/local-notifications": "^6.1.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

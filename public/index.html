@@ -178,6 +178,11 @@
             <span class="sm:hidden">Test L1</span>
           </button>
 
+          <button id="btnPushToggle" title="Enable Android / Mobile System Notifications for L1 & L2 Alerts" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 text-xs font-semibold transition">
+            <i data-lucide="bell-ring" id="pushIcon" class="w-3.5 h-3.5 text-indigo-300"></i>
+            <span id="pushLabel" class="hidden sm:inline">Mobile Push</span>
+          </button>
+
           <button id="btnSoundToggle" title="Toggle Critical Alert Chime" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium transition">
             <i data-lucide="volume-2" id="soundIcon" class="w-3.5 h-3.5 text-emerald-400"></i>
             <span id="soundLabel" class="hidden sm:inline">Audio On</span>
@@ -996,6 +1001,8 @@
       mapCategory: 'all',
       searchQuery: '',
       soundEnabled: true,
+      pushEnabled: true,
+      notifiedIds: [],
       autoRefreshEnabled: true,
       autoRefreshCountdown: 60,
       isSyncing: false,
@@ -1014,6 +1021,8 @@
         const notes = JSON.parse(localStorage.getItem('sathish_intel_notes_v1') || '{}');
         if (Array.isArray(saved)) state.savedIds = saved;
         if (notes && typeof notes === 'object') state.savedNotes = notes;
+        const notified = JSON.parse(localStorage.getItem('sathish_intel_notified_v1') || '[]');
+        if (Array.isArray(notified)) state.notifiedIds = notified.slice(-200);
       } catch (e) { /* sandbox storage fallback */ }
     }
 
@@ -1021,6 +1030,7 @@
       try {
         localStorage.setItem('sathish_intel_saved_v1', JSON.stringify(state.savedIds));
         localStorage.setItem('sathish_intel_notes_v1', JSON.stringify(state.savedNotes));
+        localStorage.setItem('sathish_intel_notified_v1', JSON.stringify(state.notifiedIds.slice(-200)));
       } catch (e) { /* ignore */ }
     }
 
@@ -1077,6 +1087,92 @@
       el.querySelector('.toast-close').addEventListener('click', () => el.remove());
       container.appendChild(el);
       setTimeout(() => { if (el.parentNode) el.remove(); }, 6500);
+    }
+
+    // =========================================================================
+    // 8B. NATIVE ANDROID (CAPACITOR) & BROWSER SYSTEM NOTIFICATIONS (L1 & L2 ONLY)
+    // =========================================================================
+    async function requestMobileNotificationPermission(isUserClick = false) {
+      try {
+        const capLocal = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+        if (capLocal) {
+          const perm = await capLocal.requestPermissions();
+          const granted = perm && perm.display === 'granted';
+          state.pushEnabled = granted;
+          updatePushUi();
+          if (isUserClick) {
+            showToast(
+              granted ? 'Android Notifications Active' : 'Permission Needed',
+              granted ? 'L1 Critical & L2 Important alerts will now pop in your Android notification bar.' : 'Enable notifications for Sathish Global Intel in Android Settings.',
+              granted ? 3 : 2
+            );
+          }
+          return granted;
+        }
+        if (typeof Notification !== 'undefined') {
+          if (Notification.permission === 'granted') {
+            state.pushEnabled = true;
+            updatePushUi();
+            if (isUserClick) showToast('System Notifications Active', 'L1 Critical & L2 Important alerts will appear in your notification bar.', 3);
+            return true;
+          }
+          if (isUserClick || Notification.permission === 'default') {
+            const res = await Notification.requestPermission();
+            const granted = res === 'granted';
+            state.pushEnabled = granted;
+            updatePushUi();
+            if (isUserClick) {
+              showToast(
+                granted ? 'Notifications Enabled' : 'Notifications Blocked',
+                granted ? 'You will now receive L1 & L2 breaking alerts (no population noise).' : 'Browser blocked notifications; in-app alerts remain active.',
+                granted ? 3 : 2
+              );
+            }
+            return granted;
+          }
+        }
+      } catch (e) { /* graceful fallback */ }
+      return false;
+    }
+
+    function updatePushUi() {
+      const lbl = document.getElementById('pushLabel');
+      const icon = document.getElementById('pushIcon');
+      if (lbl) lbl.textContent = state.pushEnabled ? 'Push On' : 'Push Off';
+      if (icon) icon.className = `w-3.5 h-3.5 ${state.pushEnabled ? 'text-emerald-400' : 'text-slate-500'}`;
+    }
+
+    async function sendMobileSystemNotification(ev) {
+      // Strictly L1 Critical & L2 Important only — NEVER population or L3 digest
+      if (!state.pushEnabled || !ev || ev.level > 2) return;
+      if (state.notifiedIds.includes(ev.id)) return;
+      state.notifiedIds.push(ev.id);
+      persistState();
+
+      const prefix = ev.level === 1 ? '🚨 L1 CRITICAL' : '⚡ L2 IMPORTANT';
+      const notifTitle = `${prefix} • ${getCatName(ev.category)}`;
+      const notifBody = `${ev.title} (${ev.region})`;
+
+      try {
+        const capLocal = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+        if (capLocal) {
+          await capLocal.schedule({
+            notifications: [{
+              id: Math.floor(Date.now() % 2147483000),
+              title: notifTitle,
+              body: notifBody,
+              schedule: { at: new Date(Date.now() + 250) },
+              smallIcon: 'ic_stat_icon_config_sample',
+              actionTypeId: '',
+              extra: { eventId: ev.id }
+            }]
+          });
+          return;
+        }
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification(notifTitle, { body: notifBody, tag: ev.id });
+        }
+      } catch (e) { /* in-app toast already covers fallback */ }
     }
 
     function escapeHtml(str) {
@@ -1364,6 +1460,16 @@
 
       if (syncIcon) syncIcon.classList.remove('animate-spin');
       state.isSyncing = false;
+
+      // Dispatch real mobile system notifications for newly detected live L1 & L2 events (max 2 per sync cycle)
+      const freshHighPriority = liveEvents.filter(e => e.level <= 2 && !state.notifiedIds.includes(e.id)).slice(0, 2);
+      freshHighPriority.forEach(ev => {
+        sendMobileSystemNotification(ev);
+        if (ev.level === 1) {
+          playAlertChime(1);
+          showToast('NEW L1 CRITICAL EVENT', ev.title, 1);
+        }
+      });
 
       renderAll();
       if (isManual) {
@@ -2058,6 +2164,7 @@
       state.events.unshift(simEvent);
       playAlertChime(1);
       showToast('LEVEL 1 CRITICAL ALERT', simEvent.title, 1);
+      sendMobileSystemNotification(simEvent);
       renderAll();
     }
 
@@ -2134,6 +2241,22 @@
       document.getElementById('btnSimulateL1').addEventListener('click', triggerSimulatedL1Alert);
       document.getElementById('btnExpandMap').addEventListener('click', () => switchTab('map'));
       document.getElementById('kpiPopCard').addEventListener('click', () => switchTab('population'));
+
+      document.getElementById('btnPushToggle').addEventListener('click', async () => {
+        if (!state.pushEnabled) {
+          await requestMobileNotificationPermission(true);
+        } else {
+          state.pushEnabled = false;
+          updatePushUi();
+          showToast('Mobile Push Paused', 'Tap Push Off anytime to re-enable Android notification bar alerts.', 3);
+        }
+      });
+
+      // Automatically request Android notification permission on launch inside APK
+      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) {
+        requestMobileNotificationPermission(false);
+      }
+      updatePushUi();
 
       document.getElementById('btnSoundToggle').addEventListener('click', () => {
         state.soundEnabled = !state.soundEnabled;

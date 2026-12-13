@@ -35,13 +35,39 @@ function classifySignal(title = '', source = '') {
   return { notify: true, level: 3 };
 }
 
+async function dispatchServerPush(ev) {
+  if (!ev || ev.level > 2) return; // Strictly L1 & L2 only (never population or L3)
+  const label = ev.level === 1 ? 'L1 CRITICAL' : 'L2 IMPORTANT';
+  const msg = `[${label}] ${ev.title} (${ev.region || 'Global'})`;
+  try {
+    if (process.env.NTFY_TOPIC) {
+      await fetch(`https://ntfy.sh/${encodeURIComponent(process.env.NTFY_TOPIC)}`, {
+        method: 'POST',
+        headers: { 'Title': `Sathish Global Intel — ${label}`, 'Priority': ev.level === 1 ? 'urgent' : 'high' },
+        body: `${ev.title}
+${ev.url || ''}`
+      });
+    }
+    if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) {
+      await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text: `${msg}
+${ev.url || ''}` })
+      });
+    }
+  } catch (e) { /* non-blocking push */ }
+}
+
+let initialBootDone = false;
 function upsertEvent(ev) {
   const normKey = ev.id || ev.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 64);
   if (!eventsMap.has(normKey)) {
-    eventsMap.set(normKey, {
-      ...ev,
-      detectedTime: new Date().toISOString()
-    });
+    const record = { ...ev, detectedTime: new Date().toISOString() };
+    eventsMap.set(normKey, record);
+    if (initialBootDone && ev.level <= 2) {
+      dispatchServerPush(record);
+    }
   }
 }
 
@@ -216,6 +242,6 @@ app.get('/api/status', (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Sathish Global Intel 24/7 Engine running on http://localhost:${PORT}`);
-  pollAllSources();
+  pollAllSources().finally(() => { initialBootDone = true; });
   setInterval(pollAllSources, POLL_INTERVAL_MS);
 });
