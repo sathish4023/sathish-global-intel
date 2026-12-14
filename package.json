@@ -1,19 +1,15 @@
 {
   "name": "sathish-global-intel",
-  "version": "2.7.0",
-  "description": "Sathish Global Intel — 24/7 Real-Time World News Intelligence Engine + Android Push Notifications",
-  "main": "server.js",
+  "version": "3.0.0",
+  "type": "module",
+  "description": "Sathish Global Intel v3 — JARVIS Global Signal Engine (Vercel Serverless + Upstash Redis + FCM + Solar System + Voice Co-Pilot)",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
+    "test": "node tests/acceptance.test.mjs",
     "android:init": "npx cap add android && npx cap sync android"
   },
   "dependencies": {
     "@capacitor/local-notifications": "^6.1.0",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "rss-parser": "^3.13.0"
+    "firebase-admin": "^13.0.1"
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.0",
@@ -21,6 +17,6 @@
     "@capacitor/core": "^6.2.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   }
 }
