@@ -2,7 +2,5 @@
   "appId": "com.sathish.globalintel",
   "appName": "Sathish Global Intel",
   "webDir": "public",
-  "server": {
-    "androidScheme": "https"
-  }
+  "server": { "androidScheme": "https" }
 }

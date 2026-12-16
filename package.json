@@ -1,15 +1,14 @@
 {
   "name": "sathish-global-intel",
-  "version": "3.0.0",
+  "version": "4.0.0-phase1",
   "type": "module",
-  "description": "Sathish Global Intel v3 — JARVIS Global Signal Engine (Vercel Serverless + Upstash Redis + FCM + Solar System + Voice Co-Pilot)",
+  "description": "Sathish Global Intel v4 (Phase 1) — Database, Importance Engine, Seen System, 15 Categories, Color Disaster Map",
   "scripts": {
-    "test": "node tests/acceptance.test.mjs",
+    "test": "node tests/phase1.test.mjs",
     "android:init": "npx cap add android && npx cap sync android"
   },
   "dependencies": {
-    "@capacitor/local-notifications": "^6.1.0",
-    "firebase-admin": "^13.0.1"
+    "@capacitor/local-notifications": "^6.1.0"
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.0",

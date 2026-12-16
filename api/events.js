@@ -1,28 +1,39 @@
-import { fetchAllUpstreamSources } from '../lib/sources.js';
-import { mergeAndRankEvents, DEFAULT_TIER_SETTINGS } from '../lib/engine.js';
-import { getJson, setJson, pruneByRetention } from '../lib/store.js';
+import { pollAllSources } from '../lib/sources.js';
+import { dedupeAndRankItems } from '../lib/engine.js';
+import { getAllItems, upsertItems, saveSourceHealth, getSourceHealth, getWatchlist, getYouTubeChannels, getUserStates } from '../lib/db.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
-  let events = await getJson('sgi:events', null);
-  let healthBundle = await getJson('sgi:health', null);
+  const since = req.query?.since || null;
+  const deviceId = req.query?.device_id || 'default';
 
-  // Cold-start live fetch if Redis/memory is empty
-  if (!events || events.length === 0) {
-    const fetched = await fetchAllUpstreamSources();
-    events = pruneByRetention(mergeAndRankEvents(fetched.events, DEFAULT_TIER_SETTINGS));
-    healthBundle = { checked_at: fetched.checked_at, sources: fetched.health };
-    await setJson('sgi:events', events, 604800);
-    await setJson('sgi:health', healthBundle, 86400);
+  let items = await getAllItems({ sinceIso: since });
+  let health = await getSourceHealth();
+  const [watchlist, youtubeChannels] = await Promise.all([getWatchlist(), getYouTubeChannels()]);
+
+  if (!items.length && !since) {
+    const polled = await pollAllSources({ watchlist, youtubeChannels });
+    items = dedupeAndRankItems(polled.items, { watchlist }).filter(i => i.tier !== 'SUPPRESSED');
+    health = polled.health;
+    await upsertItems(items);
+    await saveSourceHealth(health);
   }
 
-  const since = req.query?.since ? new Date(req.query.since).getTime() : 0;
-  const filtered = since ? events.filter(e => new Date(e.first_seen || e.event_time).getTime() > since) : events;
+  const userStates = await getUserStates(deviceId);
+  const launchCalendar = items
+    .filter(i => i.extra?.launch_date_india)
+    .sort((a, b) => String(a.extra.launch_date_india).localeCompare(String(b.extra.launch_date_india)))
+    .slice(0, 40);
 
   return res.status(200).json({
-    checked_at: healthBundle?.checked_at || new Date().toISOString(),
-    health: healthBundle?.sources || {},
-    count: filtered.length,
-    events: filtered
+    checked_at: new Date().toISOString(),
+    cursor: new Date().toISOString(),
+    count: items.length,
+    items,
+    launch_calendar: launchCalendar,
+    watchlist,
+    youtube_channels: youtubeChannels,
+    user_state: userStates,
+    health
   });
 }
